@@ -43,9 +43,22 @@ Camera access needs **HTTPS** on real domains (localhost is allowed without it).
 
 Free-plan notes: the service sleeps after about 15 minutes without visitors (the first visit then takes ~30–60 s to wake), and bans/reports reset when it restarts. Upgrade to a small paid instance or VPS when you get real traffic.
 
+## Deploy on a VPS (Ubuntu/Debian)
+
+1. Add a DNS **A record** for your domain (e.g. `chat.example.com`) pointing to the VPS IP. On Cloudflare choose **DNS only** (grey cloud), otherwise bans see Cloudflare's IP instead of the visitor's.
+2. On the VPS, clone this repo and run:
+
+```bash
+sudo bash deploy/vps.sh chat.example.com you@example.com
+```
+
+The script sets up a systemd service, an nginx site and a free Let's Encrypt certificate. It uses a private Node.js and its own site file, and stops before changing anything if it finds aaPanel, a non-nginx web server, a busy port, or a domain that does not point to the server. To update, run `git pull` and the same command again.
+
+Settings are in `/etc/videochat.env` (run `systemctl restart videochat` after editing). Logs: `journalctl -u videochat -f`.
+
 ## TURN server (optional, recommended)
 
-STUN alone connects most users. Some users on strict mobile data or office networks need a **TURN** relay. Several providers have a free tier (for example Metered's Open Relay or Cloudflare TURN). Add these environment variables in Render:
+STUN alone connects most users. Some users on strict mobile data or office networks need a **TURN** relay. Several providers have a free tier (for example Metered's Open Relay or Cloudflare TURN). Add these environment variables in Render (or in `/etc/videochat.env` on a VPS):
 
 | Variable | Example |
 |---|---|
@@ -58,6 +71,7 @@ STUN alone connects most users. Some users on strict mobile data or office netwo
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `3000` | HTTP port |
+| `HOST` | all interfaces | Address to listen on (`127.0.0.1` behind a reverse proxy) |
 | `REPORTS_TO_BAN` | `3` | Different users who must report someone before a ban |
 | `BAN_HOURS` | `24` | Ban length in hours |
 
@@ -69,6 +83,7 @@ public/index.html  page layout, 18+ gate
 public/style.css   responsive design
 public/app.js      camera, WebRTC connection, chat, buttons
 render.yaml        free Render deployment
+deploy/vps.sh      VPS deployment (nginx, systemd, SSL)
 ```
 
 ## Roadmap

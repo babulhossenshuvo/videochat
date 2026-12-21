@@ -19,6 +19,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || undefined; // e.g. 127.0.0.1 behind nginx; default: all interfaces
 const REPORTS_TO_BAN = Number(process.env.REPORTS_TO_BAN) || 3;
 const BAN_HOURS = Number(process.env.BAN_HOURS) || 24;
 const MAX_MSG_LEN = 500;
@@ -237,6 +238,6 @@ io.on('connection', (socket) => {
   socket.on('disconnect', broadcastOnline);
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   console.log(`VideoChat running on http://localhost:${PORT}`);
 });
