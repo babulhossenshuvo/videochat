@@ -101,10 +101,14 @@ function closePeer() {
   ui.remoteVideo.srcObject = null;
 }
 
-function createPeer() {
+function createPeer(initiator) {
   closePeer();
   pc = new RTCPeerConnection(iceConfig);
   localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+  // Without a microphone we still want to hear the stranger.
+  if (initiator && localStream.getAudioTracks().length === 0) {
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+  }
 
   pc.onicecandidate = (e) => {
     if (e.candidate) socket.emit('signal', { candidate: e.candidate });
@@ -169,22 +173,60 @@ function stopChat() {
   setState('idle');
 }
 
-async function enter() {
-  ui.gateError.classList.add('hidden');
-  ui.enterBtn.disabled = true;
+// Turns a getUserMedia error into a message that says how to fix it.
+function mediaErrorMessage(err) {
+  switch (err && err.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Camera access is blocked for this site. Tap the lock icon (🔒) next to the address, set Camera and Microphone to "Allow", then press the button again. On a Mac, also check System Settings → Privacy & Security → Camera.';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No camera was found on this device. Connect a webcam, or open this link on your phone.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'Your camera is busy in another app or browser tab (Zoom, WhatsApp, another VideoChat tab…). Close it and press the button again.';
+    default:
+      return 'Could not start your camera. Please allow camera access and press the button again.';
+  }
+}
+
+// Camera + microphone, falling back to camera only (e.g. a webcam with no
+// microphone, or a camera that rejects our size hints).
+async function getLocalMedia() {
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({
+    return await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
       audio: { echoCancellation: true, noiseSuppression: true },
     });
   } catch (err) {
-    ui.gateError.textContent = 'Camera and microphone access is required. Please allow it in your browser and try again.';
-    ui.gateError.classList.remove('hidden');
-    ui.enterBtn.disabled = false;
+    if (err.name === 'NotAllowedError' || err.name === 'SecurityError') throw err;
+    return navigator.mediaDevices.getUserMedia({ video: true });
+  }
+}
+
+function showGateError(text) {
+  ui.gateError.textContent = text;
+  ui.gateError.classList.remove('hidden');
+  ui.enterBtn.textContent = 'Try again';
+  ui.enterBtn.disabled = false;
+}
+
+async function enter() {
+  ui.gateError.classList.add('hidden');
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showGateError("This browser can't use the camera. Open the link in Chrome or Safari, not inside Facebook, Messenger or another app.");
+    return;
+  }
+  ui.enterBtn.disabled = true;
+  try {
+    localStream = await getLocalMedia();
+  } catch (err) {
+    console.warn('Camera error', err && err.name, err && err.message);
+    showGateError(mediaErrorMessage(err));
     return;
   }
   ui.localVideo.srcObject = localStream;
-  ui.micBtn.disabled = false;
+  ui.micBtn.disabled = localStream.getAudioTracks().length === 0;
   ui.camBtn.disabled = false;
 
   try {
@@ -212,7 +254,7 @@ socket.on('matched', async ({ initiator }) => {
   if (carry) addMessage(carry, 'sys');
   addMessage("You're now chatting with a random stranger. Say hi!", 'sys');
   setState('chatting');
-  createPeer();
+  createPeer(initiator);
   matchTimer = setTimeout(() => {
     if (state === 'chatting' && pc && pc.connectionState !== 'connected') {
       notice("Couldn't connect video with this person. Finding someone else…");
