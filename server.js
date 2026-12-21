@@ -49,7 +49,13 @@ app.get('/ice', (req, res) => {
 app.get('/health', (req, res) => res.send('ok'));
 
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 100 * 1024 });
+// Short ping settings so a phone that went to sleep is dropped from the
+// queue in ~20 s instead of ~45 s, and nobody gets matched with it.
+const io = new Server(server, {
+  maxHttpBufferSize: 100 * 1024,
+  pingInterval: 10000,
+  pingTimeout: 10000,
+});
 
 const waiting = []; // socket ids waiting for a partner, oldest first
 const partners = new Map(); // socket id -> partner socket id
@@ -108,10 +114,15 @@ function findPartner(socket) {
   for (let i = waiting.length - 1; i >= 0; i--) {
     if (!io.sockets.sockets.has(waiting[i])) waiting.splice(i, 1);
   }
+  // Never pair people where one reported the other.
+  const allowed = (id) => {
+    const other = io.sockets.sockets.get(id);
+    return id !== socket.id && !socket.data.avoid.has(id) && !other.data.avoid.has(socket.id);
+  };
   let idx = waiting.findIndex(
-    (id) => id !== socket.data.lastPartner && io.sockets.sockets.get(id).data.lastPartner !== socket.id
+    (id) => allowed(id) && id !== socket.data.lastPartner && io.sockets.sockets.get(id).data.lastPartner !== socket.id
   );
-  if (idx === -1 && waiting.length) idx = 0; // nobody else online: allow a rematch
+  if (idx === -1) idx = waiting.findIndex(allowed); // nobody else online: allow a rematch
 
   if (idx === -1) {
     waiting.push(socket.id);
@@ -120,6 +131,7 @@ function findPartner(socket) {
   }
   const [otherId] = waiting.splice(idx, 1);
   pair(socket, io.sockets.sockets.get(otherId));
+  console.log(`[match] paired, ${waiting.length} still waiting, ${io.engine.clientsCount} online`);
 }
 
 function handleReport(socket) {
@@ -127,6 +139,7 @@ function handleReport(socket) {
   if (!partnerId) return;
   const partner = io.sockets.sockets.get(partnerId);
   endChat(socket);
+  socket.data.avoid.add(partnerId);
   socket.emit('reported');
   if (!partner) return;
 
@@ -153,6 +166,7 @@ function handleReport(socket) {
 io.on('connection', (socket) => {
   socket.data.ip = clientIp(socket);
   socket.data.msgTimes = [];
+  socket.data.avoid = new Set(); // socket ids this user reported
 
   const hours = banHoursLeft(socket.data.ip);
   if (hours) {
@@ -164,6 +178,14 @@ io.on('connection', (socket) => {
   socket.emit('online', io.engine.clientsCount);
 
   socket.on('find', () => findPartner(socket));
+
+  // Safe re-join: only queues the user if they are neither waiting nor
+  // chatting, so it can never end a fresh match. The client sends it after
+  // reconnecting, after waking up, and every few seconds while searching.
+  socket.on('ensure-queue', () => {
+    if (partners.has(socket.id) || waiting.includes(socket.id)) return;
+    findPartner(socket);
+  });
 
   socket.on('stop', () => {
     endChat(socket);
@@ -194,7 +216,8 @@ io.on('connection', (socket) => {
 
   socket.on('report', () => handleReport(socket));
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
+    if (reason === 'ping timeout') console.log('[drop] unresponsive client removed (ping timeout)');
     endChat(socket);
     removeFromQueue(socket.id);
   });
