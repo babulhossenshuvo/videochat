@@ -36,6 +36,11 @@ let pendingCandidates = [];
 let state = 'idle'; // idle | searching | chatting
 let typingTimer = null;
 let remoteTypingTimer = null;
+let matchTimer = null;
+let lastNotice = { text: '', at: 0 };
+
+const MATCH_CONNECT_TIMEOUT_MS = 20000; // give up on a match whose video never connects
+const REJOIN_INTERVAL_MS = 5000; // while searching, re-check we are really in the queue
 
 /* ---------- UI helpers ---------- */
 
@@ -49,6 +54,13 @@ function addMessage(text, who) {
 
 function clearMessages() {
   ui.messages.innerHTML = '';
+}
+
+// A system note that should survive into the next chat if a new match
+// arrives right away (e.g. "Stranger has disconnected.").
+function notice(text) {
+  addMessage(text, 'sys');
+  lastNotice = { text, at: Date.now() };
 }
 
 function showOverlay(text, loading) {
@@ -68,13 +80,16 @@ function setState(next) {
   ui.typing.classList.add('hidden');
 
   if (state === 'idle') showOverlay('Press <b>Start</b> to meet someone new', false);
-  if (state === 'searching') showOverlay('Looking for someone you can chat with…', true);
+  if (state === 'searching') {
+    showOverlay(socket.connected ? 'Looking for someone you can chat with…' : 'Connecting to server…', true);
+  }
   if (chatting) showOverlay('Connecting video…', true);
 }
 
 /* ---------- WebRTC ---------- */
 
 function closePeer() {
+  clearTimeout(matchTimer);
   if (pc) {
     pc.ontrack = null;
     pc.onicecandidate = null;
@@ -102,9 +117,10 @@ function createPeer() {
   pc.onconnectionstatechange = () => {
     if (!pc) return;
     if (pc.connectionState === 'connected') {
+      clearTimeout(matchTimer);
       ui.remoteOverlay.classList.add('hidden');
     } else if (pc.connectionState === 'failed') {
-      addMessage('Video connection failed. Finding someone else…', 'sys');
+      notice('Video connection failed. Finding someone else…');
       findNext();
     }
   };
@@ -132,10 +148,18 @@ async function handleSignal(data) {
 
 /* ---------- Actions ---------- */
 
+// Leave the current chat (if any) and look for someone new.
 function findNext() {
   closePeer();
   setState('searching');
-  socket.emit('find');
+  if (socket.connected) socket.emit('find');
+  // If offline, the 'connect' handler re-joins the queue once we are back.
+}
+
+// Safe "make sure I'm in the queue": the server ignores it if we are already
+// waiting or chatting, so it can be sent any time without breaking a match.
+function rejoinQueue() {
+  if (state === 'searching' && socket.connected) socket.emit('ensure-queue');
 }
 
 function stopChat() {
@@ -183,10 +207,18 @@ socket.on('online', (n) => {
 socket.on('waiting', () => setState('searching'));
 
 socket.on('matched', async ({ initiator }) => {
+  const carry = Date.now() - lastNotice.at < 5000 ? lastNotice.text : '';
   clearMessages();
+  if (carry) addMessage(carry, 'sys');
   addMessage("You're now chatting with a random stranger. Say hi!", 'sys');
   setState('chatting');
   createPeer();
+  matchTimer = setTimeout(() => {
+    if (state === 'chatting' && pc && pc.connectionState !== 'connected') {
+      notice("Couldn't connect video with this person. Finding someone else…");
+      findNext();
+    }
+  }, MATCH_CONNECT_TIMEOUT_MS);
   if (initiator) {
     await pc.setLocalDescription(await pc.createOffer());
     socket.emit('signal', { sdp: pc.localDescription });
@@ -209,16 +241,14 @@ socket.on('typing', (isTyping) => {
 
 socket.on('partner-left', () => {
   if (state !== 'chatting') return;
-  addMessage('Stranger has disconnected.', 'sys');
+  notice('Stranger has disconnected.');
   closePeer();
   setState('searching');
-  setTimeout(() => {
-    if (state === 'searching') socket.emit('find');
-  }, 1200);
+  rejoinQueue();
 });
 
 socket.on('reported', () => {
-  addMessage('Thanks. The user was reported and you were moved to someone new.', 'sys');
+  notice('Thanks. The user was reported and you will not be matched with them again.');
   findNext();
 });
 
@@ -230,12 +260,25 @@ socket.on('banned', ({ hours }) => {
   ui.bannedModal.classList.remove('hidden');
 });
 
+// Phones drop the connection when the screen locks or the user switches
+// apps. Keep searching and re-join the queue as soon as we are back online.
 socket.on('disconnect', () => {
-  if (state !== 'idle') {
-    closePeer();
-    setState('idle');
-    addMessage('Lost connection to the server. Press Start to try again.', 'sys');
-  }
+  if (state === 'idle') return;
+  if (state === 'chatting') notice('Connection lost. Reconnecting…');
+  closePeer();
+  setState('searching');
+});
+
+socket.on('connect', () => {
+  if (state !== 'searching') return;
+  setState('searching'); // refresh the overlay text
+  rejoinQueue();
+});
+
+setInterval(rejoinQueue, REJOIN_INTERVAL_MS);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') rejoinQueue();
 });
 
 /* ---------- DOM events ---------- */
