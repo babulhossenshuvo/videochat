@@ -1,0 +1,21 @@
+# One-click free deploy on Render (https://render.com) — Blueprint
+services:
+  - type: web
+    name: videochat
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: REPORTS_TO_BAN
+        value: "3"
+      - key: BAN_HOURS
+        value: "24"
+      # Optional free TURN server (see README):
+      # - key: TURN_URLS
+      #   sync: false
+      # - key: TURN_USERNAME
+      #   sync: false
+      # - key: TURN_CREDENTIAL
+      #   sync: false

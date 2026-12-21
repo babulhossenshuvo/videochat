@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>VideoChat – Talk to strangers</title>
+  <meta name="description" content="Free random video chat. Meet new people from around the world in one click." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">●</span> VideoChat</div>
+    <div class="online"><span class="dot"></span><span id="onlineCount">0</span> online</div>
+  </header>
+
+  <main class="app">
+    <section class="videos">
+      <div class="video-box remote">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div id="remoteOverlay" class="overlay">
+          <div class="spinner hidden" id="spinner"></div>
+          <p id="remoteStatus">Press <b>Start</b> to meet someone new</p>
+        </div>
+        <span class="tag">Stranger</span>
+      </div>
+      <div class="video-box local">
+        <video id="localVideo" autoplay playsinline muted></video>
+        <span class="tag">You</span>
+      </div>
+    </section>
+
+    <section class="chat">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="typing" class="typing hidden">Stranger is typing…</div>
+      <form id="chatForm" class="chat-form" autocomplete="off">
+        <input id="chatInput" type="text" maxlength="500" placeholder="Type a message…" disabled />
+        <button type="submit" id="sendBtn" disabled>Send</button>
+      </form>
+      <div class="controls">
+        <button id="startBtn" class="btn primary">Start</button>
+        <button id="stopBtn" class="btn" disabled>Stop</button>
+        <button id="reportBtn" class="btn danger" disabled title="Report this user">Report</button>
+        <button id="micBtn" class="btn icon" title="Mute / unmute microphone" disabled>🎤</button>
+        <button id="camBtn" class="btn icon" title="Turn camera on / off" disabled>📷</button>
+      </div>
+      <p class="hint">Tip: press <kbd>Esc</kbd> to skip to the next person.</p>
+    </section>
+  </main>
+
+  <!-- 18+ gate and rules -->
+  <div id="gate" class="modal">
+    <div class="modal-card">
+      <h1>Talk to strangers</h1>
+      <p class="lead">Meet new people from around the world with one click. Free, no sign-up.</p>
+      <ul class="rules">
+        <li>You must be <b>18 or older</b>.</li>
+        <li>No nudity, sexual content, violence or hate.</li>
+        <li>No harassment, spam or advertising.</li>
+        <li>Users who break the rules get reported and banned.</li>
+      </ul>
+      <label class="check">
+        <input type="checkbox" id="ageCheck" />
+        <span>I am 18+ and I agree to these rules.</span>
+      </label>
+      <button id="enterBtn" class="btn primary wide" disabled>Allow camera &amp; continue</button>
+      <p id="gateError" class="error hidden"></p>
+    </div>
+  </div>
+
+  <div id="bannedModal" class="modal hidden">
+    <div class="modal-card">
+      <h1>Access suspended</h1>
+      <p class="lead" id="bannedText">You were reported by several users and are banned for a while.</p>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
