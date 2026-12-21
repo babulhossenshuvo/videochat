@@ -1,0 +1,19 @@
+{
+  "name": "videochat",
+  "version": "1.0.0",
+  "description": "Random 1-on-1 video chat with strangers (WebRTC + Socket.io)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "^4.22.3",
+    "socket.io": "^4.8.4"
+  }
+}
